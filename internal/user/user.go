@@ -88,6 +88,7 @@ type queries struct {
 	GetAgentsCompactByIDs            *sqlx.Stmt `query:"get-agents-compact-by-ids"`
 	UpdateContact                    *sqlx.Stmt `query:"update-contact"`
 	UpdateContactBasicInfo           *sqlx.Stmt `query:"update-contact-basic-info"`
+	SyncWidgetProfile                *sqlx.Stmt `query:"sync-widget-profile"`
 	UpdateAgent                      *sqlx.Stmt `query:"update-agent"`
 	UpdateCustomAttributes           *sqlx.Stmt `query:"update-custom-attributes"`
 	UpsertCustomAttributes           *sqlx.Stmt `query:"upsert-custom-attributes"`

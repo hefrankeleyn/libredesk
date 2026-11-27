@@ -11,6 +11,7 @@ import (
 	"io"
 	"maps"
 	"math"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -47,6 +48,7 @@ const (
 	maxPhoneCountryCodeLength       = 10
 	fieldTypePhone                  = "phone"
 	phoneCountryCodeSuffix          = "_country_code"
+	ueazxProfileAudience            = "ueazx-chat-profile"
 )
 
 // WidgetSession holds session data stored in Redis.
@@ -64,6 +66,7 @@ type Claims struct {
 	IsVisitor               bool           `json:"is_visitor,omitempty"`
 	Email                   string         `json:"email,omitempty"`
 	FirstName               string         `json:"first_name,omitempty"`
+	AvatarURL               string         `json:"avatar_url,omitempty"`
 	LastName                string         `json:"last_name,omitempty"`
 	PhoneNumber             string         `json:"phone_number,omitempty"`
 	PhoneNumberCountryCode  string         `json:"phone_number_country_code,omitempty"`
@@ -387,7 +390,11 @@ func handleAuthExchange(r *fastglue.Request) error {
 	if claims.ExternalUserID == "" || len(claims.ExternalUserID) > maxExternalUserIDLength {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.required", "name", "external_user_id"), nil, envelope.InputError)
 	}
-	if claims.Email == "" || len(claims.Email) > maxEmailLength {
+	profileOnly := slices.Contains(claims.Audience, ueazxProfileAudience)
+	if profileOnly && !validUEAZXProfile(claims) {
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("globals.messages.badRequest"), nil, envelope.InputError)
+	}
+	if !profileOnly && (claims.Email == "" || len(claims.Email) > maxEmailLength) {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.required", "name", "email"), nil, envelope.InputError)
 	}
 	if claims.FirstName == "" || len(claims.FirstName) > maxNameLength {
@@ -405,7 +412,12 @@ func handleAuthExchange(r *fastglue.Request) error {
 	}
 
 	// Resolve or create the contact.
-	contactID, err := resolveOrCreateExternalContact(app, claims)
+	var contactID int
+	if profileOnly {
+		contactID, err = syncUEAZXWidgetContact(app, claims)
+	} else {
+		contactID, err = resolveOrCreateExternalContact(app, claims)
+	}
 	if err != nil {
 		app.lo.Error("error resolving contact during auth exchange", "error", err)
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
@@ -451,6 +463,36 @@ func handleAuthExchange(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
 	}
 	return sendSession(token)
+}
+
+func validUEAZXProfile(claims Claims) bool {
+	id, err := strconv.ParseUint(claims.ExternalUserID, 10, 64)
+	return err == nil && id != 0 && strconv.FormatUint(id, 10) == claims.ExternalUserID &&
+		len(claims.Audience) == 1 && claims.UserID == 0 && !claims.IsVisitor &&
+		claims.Email == "" && claims.LastName == "" && claims.PhoneNumber == "" &&
+		claims.PhoneNumberCountryCode == "" && len(claims.ContactCustomAttributes) == 0
+}
+
+func syncUEAZXWidgetContact(app *App, claims Claims) (int, error) {
+	avatar := claims.AvatarURL
+	parsed, err := url.Parse(avatar)
+	if err != nil || len(avatar) > 2048 || parsed.Scheme != "https" ||
+		parsed.Hostname() == "" || parsed.User != nil || (parsed.Port() != "" && parsed.Port() != "443") {
+		avatar = ""
+	}
+
+	contact := umodels.User{
+		ExternalUserID: null.StringFrom(claims.ExternalUserID),
+		FirstName:      claims.FirstName,
+		AvatarURL:      null.NewString(avatar, avatar != ""),
+	}
+	if err := app.user.ResolveContact(&contact, umodels.ContactReuse); err != nil {
+		return 0, err
+	}
+	if err := app.user.SyncWidgetProfile(contact.ID, claims.FirstName, avatar); err != nil {
+		return 0, err
+	}
+	return contact.ID, nil
 }
 
 // handleWidgetAuthMe returns the current authenticated user's metadata.

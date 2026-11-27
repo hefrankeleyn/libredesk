@@ -132,6 +132,15 @@ UPDATE users
 SET avatar_url = $2, updated_at = now()
 WHERE id = $1;
 
+-- name: sync-widget-profile
+UPDATE users
+SET first_name = $2,
+    avatar_url = $3,
+    updated_at = CASE WHEN first_name IS DISTINCT FROM $2 OR avatar_url IS DISTINCT FROM $3
+                      THEN now() ELSE updated_at END
+WHERE id = $1 AND type = 'contact' AND enabled AND deleted_at IS NULL
+RETURNING id;
+
 -- name: update-availability
 UPDATE users
 SET availability_status = $2

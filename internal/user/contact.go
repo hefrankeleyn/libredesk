@@ -58,6 +58,18 @@ func (u *Manager) UpdateContactBasicInfo(id int, firstName, lastName, email, pho
 	return nil
 }
 
+// SyncWidgetProfile copies only the profile fields owned by the signed widget identity.
+func (u *Manager) SyncWidgetProfile(id int, firstName, avatar string) error {
+	var updated int
+	if err := u.q.SyncWidgetProfile.Get(&updated, id, firstName, null.NewString(avatar, avatar != "")); err != nil {
+		if err == sql.ErrNoRows {
+			return envelope.NewError(envelope.PermissionError, "User is disabled or missing", nil)
+		}
+		return fmt.Errorf("syncing widget contact profile: %w", err)
+	}
+	return nil
+}
+
 func (u *Manager) UpdateContact(id int, user models.User) error {
 	user.Email = null.NewString(strings.ToLower(strings.TrimSpace(user.Email.String)), user.Email.Valid)
 	if _, err := u.q.UpdateContact.Exec(id, user.FirstName, user.LastName, user.Email, user.AvatarURL, user.PhoneNumber, user.PhoneNumberCountryCode, user.Country); err != nil {

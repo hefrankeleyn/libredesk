@@ -71,6 +71,8 @@
             this.hideLauncher = config.hideLauncher || false;
             this.language = config.language || '';
             this.widgetLoaded = false;
+            this.persistSession = config.persistSession !== false;
+            this.destroyed = false;
             this._onShowCallback = null;
             this._onHideCallback = null;
             this._onUnreadCountChangeCallback = null;
@@ -170,6 +172,7 @@
                         document.addEventListener('DOMContentLoaded', resolve, { once: true });
                     });
                 }
+                if (this.destroyed) return;
                 this.createElements();
                 this.setLauncherPosition();
                 this.watchColorScheme();
@@ -415,8 +418,13 @@
                 if (this.widgetSettings.theme === 'system') this.applyLauncherTheme();
             };
             // Safari 13.1 and older only have the deprecated addListener.
-            if (query.addEventListener) query.addEventListener('change', onChange);
-            else if (query.addListener) query.addListener(onChange);
+            if (query.addEventListener) {
+                query.addEventListener('change', onChange);
+                this.stopColorSchemeWatch = () => query.removeEventListener('change', onChange);
+            } else if (query.addListener) {
+                query.addListener(onChange);
+                this.stopColorSchemeWatch = () => query.removeListener(onChange);
+            }
         }
 
         iframeBottomOffset () {
@@ -539,16 +547,16 @@
                     this.sendPageInfo();
                     break;
                 case 'STORE_SESSION':
-                    this.setCookie(this.getCookieName('session'), event.data.token);
+                    if (this.persistSession) this.setCookie(this.getCookieName('session'), event.data.token);
                     break;
                 case 'STORE_VISITOR_TOKEN':
-                    this.setCookie(this.getCookieName('visitor'), event.data.token);
+                    if (this.persistSession) this.setCookie(this.getCookieName('visitor'), event.data.token);
                     break;
                 case 'CLEAR_VISITOR_TOKEN':
-                    this.deleteCookie(this.getCookieName('visitor'));
+                    if (this.persistSession) this.deleteCookie(this.getCookieName('visitor'));
                     break;
                 case 'CLEAR_SESSION_TOKEN':
-                    this.deleteCookie(this.getCookieName('session'));
+                    if (this.persistSession) this.deleteCookie(this.getCookieName('session'));
                     break;
             }
         }
@@ -587,7 +595,7 @@
             this.startPageTracking();
             this.sendMobileState();
 
-            var visitorToken = this.getCookie(this.getCookieName('visitor'));
+            var visitorToken = this.persistSession ? this.getCookie(this.getCookieName('visitor')) : '';
 
             if (this.config.userJWT) {
                 this.postToIframe({
@@ -600,7 +608,7 @@
                 return;
             }
 
-            var sessionToken = this.getCookie(this.getCookieName('session'));
+            var sessionToken = this.persistSession ? this.getCookie(this.getCookieName('session')) : '';
             this.postToIframe({
                 type: 'SESSION_DATA',
                 sessionToken: sessionToken || '',
@@ -978,17 +986,21 @@
 
         logout () {
             this.clearPreviews();
-            this.deleteCookie(this.getCookieName('session'));
-            this.deleteCookie(this.getCookieName('visitor'));
+            if (this.persistSession) {
+                this.deleteCookie(this.getCookieName('session'));
+                this.deleteCookie(this.getCookieName('visitor'));
+            }
             this.campaignBrowserKey = this.randomKey();
             this.setCookie(this.getCookieName('campaign'), this.campaignBrowserKey);
             this.postToIframe({ type: 'CLEAR_SESSION', campaignBrowserKey: this.campaignBrowserKey });
         }
 
         destroy () {
+            this.destroyed = true;
             this.clearPreviews();
             clearInterval(this.campaignInterval);
             this.stopPageTracking();
+            this.stopColorSchemeWatch?.();
             window.removeEventListener('message', this._boundHandleMessage);
             window.removeEventListener('resize', this._boundHandleResize);
             window.removeEventListener('orientationchange', this._boundHandleResize);
@@ -1006,6 +1018,7 @@
             this._onShowCallback = null;
             this._onHideCallback = null;
             this._onUnreadCountChangeCallback = null;
+            if (window.Libredesk === this) window.Libredesk = Libredesk;
         }
     }
 
@@ -1026,6 +1039,7 @@
         window.Libredesk = new Libredesk(config);
         return window.Libredesk;
     };
+    window.initLibredesk.supportsEphemeralSession = true;
 
     function autoInit () {
         if (window.LibredeskSettings) {
