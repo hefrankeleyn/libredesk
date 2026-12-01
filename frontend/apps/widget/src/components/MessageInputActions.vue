@@ -5,7 +5,7 @@
       class="hidden"
       ref="fileInput"
       @change="handleFileUpload"
-      :accept="fileUploadEnabled ? '*/*' : ''"
+      :accept="imageOnly ? 'image/*' : '*/*'"
       :disabled="!fileUploadEnabled"
     />
 
@@ -88,6 +88,7 @@ const props = defineProps({
     type: Boolean,
     default: true
   },
+  imageOnly: Boolean,
   disabled: {
     type: Boolean,
     default: false

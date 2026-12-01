@@ -56,6 +56,33 @@ describe('Live chat widget embedded on a host page', () => {
     })
   })
 
+  it('lets a new mobile visitor start a chat with only an image', () => {
+    const filename = 'launcher-logo.png'
+    cy.createLivechatInbox(embedConfig({ features: { file_upload: true } })).then((inbox) => {
+      cy.viewport(390, 844)
+      cy.intercept('POST', '**/api/v1/widget/chat/conversations/init').as('initWithImage')
+      cy.visitWidgetHost(inbox.uuid)
+      cy.widgetLauncher().click()
+      cy.widgetBody().contains(startButtonText).click()
+      cy.widgetBody().find('button[aria-label="Attach file"]').should('be.visible')
+      cy.widgetBody().find('textarea').should('have.value', '')
+      cy.widgetBody().find('input[type="file"]').selectFile(`../static/public/${filename}`, { force: true })
+
+      cy.wait('@initWithImage').then(({ response }) => {
+        expect(response.statusCode).to.eq(200)
+        const { conversation, messages } = response.body.data
+        expect(messages).to.have.length(1)
+        expect(messages[0].content).to.eq('')
+        expect(messages[0].attachments[0].name).to.eq(filename)
+        cy.widgetBody().find(`[data-message-uuid] img[alt="${filename}"]`).should(($image) => {
+          expect($image[0].naturalWidth).to.be.greaterThan(0)
+        })
+        cy.visit(`/inboxes/all/conversation/${conversation.uuid}`)
+        cy.get(`[data-message-uuid] img[alt="${filename}"]`).should('be.visible')
+      })
+    })
+  })
+
   it('keeps the original image visible after a missing thumbnail and reconnect', () => {
     cy.createLivechatInbox(embedConfig({ features: { file_upload: true } })).then((inbox) => {
       cy.intercept('GET', '**/uploads/thumb_*', { statusCode: 404, body: '' }).as('missingThumbnail')

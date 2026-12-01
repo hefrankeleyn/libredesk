@@ -1195,7 +1195,7 @@ func (m *Manager) isVisitorUpgradeSafe(conversation models.Conversation) bool {
 }
 
 // ProcessIncomingLiveChatMessage handles incoming live chat messages.
-func (m *Manager) ProcessIncomingLiveChatMessage(msg models.Message) (models.Message, error) {
+func (m *Manager) ProcessIncomingLiveChatMessage(msg models.Message, isNewConversation bool) (models.Message, error) {
 	// Upload message attachments.
 	if err := m.uploadMessageAttachments(&msg); err != nil {
 		return models.Message{}, fmt.Errorf("uploading message attachments: %w", err)
@@ -1206,14 +1206,14 @@ func (m *Manager) ProcessIncomingLiveChatMessage(msg models.Message) (models.Mes
 		return models.Message{}, err
 	}
 
-	// Advance contact_last_seen_at.
-	if err := m.UpdateConversationContactLastSeen(msg.ConversationUUID); err != nil {
-		m.lo.Error("error updating contact last seen after livechat message", "conversation_uuid", msg.ConversationUUID, "error", err)
+	if !isNewConversation {
+		if err := m.UpdateConversationContactLastSeen(msg.ConversationUUID); err != nil {
+			m.lo.Error("error updating contact last seen after livechat message", "conversation_uuid", msg.ConversationUUID, "error", err)
+		}
 	}
 
 	// Process post-message hooks (automation rules, webhooks, SLA, etc.).
-	// isNewConversation = false since conversation always exists for live chat.
-	if err := m.ProcessIncomingMessageHooks(msg, false); err != nil {
+	if err := m.ProcessIncomingMessageHooks(msg, isNewConversation); err != nil {
 		m.lo.Error("error processing incoming message hooks", "conversation_uuid", msg.ConversationUUID, "error", err)
 	}
 

@@ -150,17 +150,19 @@ const sendChatMessage = (uuid, data) =>
 const submitHandoffForm = (uuid, formData) =>
   http.post(`/api/v1/widget/chat/conversations/${uuid}/handoff-form`, { form_data: formData })
 const closeChatConversation = (uuid) => http.post(`/api/v1/widget/chat/conversations/${uuid}/close`)
-const uploadMedia = (conversationUUID, files) => {
+const postMedia = (path, files, conversationUUID) => {
   const formData = new FormData()
-  formData.append('conversation_uuid', conversationUUID)
-  for (let i = 0; i < files.length; i++) {
-    formData.append('files', files[i])
-  }
-  return http.post('/api/v1/widget/media/upload', formData, {
+  if (conversationUUID) formData.append('conversation_uuid', conversationUUID)
+  for (const file of files) formData.append('files', file)
+  return http.post(path, formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 120000
   })
 }
+const initChatConversationWithImage = (file) =>
+  postMedia('/api/v1/widget/chat/conversations/init', [file])
+const uploadMedia = (conversationUUID, files) =>
+  postMedia('/api/v1/widget/media/upload', files, conversationUUID)
 const updateConversationLastSeen = (uuid) =>
   http.post(`/api/v1/widget/chat/conversations/${uuid}/update-last-seen`)
 const submitCSATResponse = (csatUuid, rating, feedback) =>
@@ -181,6 +183,7 @@ export default {
   exchangeJWTForSession,
   getAuthMe,
   initChatConversation,
+  initChatConversationWithImage,
   getChatConversations,
   getChatConversation,
   downloadTranscript,

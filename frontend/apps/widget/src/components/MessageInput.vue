@@ -37,7 +37,8 @@
             :fileUploadEnabled="config.features?.file_upload || false"
             :emojiEnabled="config.features?.emoji || false"
             :uploading="isUploading"
-            :canUploadFiles="!!chatStore.currentConversation?.uuid"
+            :canUploadFiles="!!chatStore.currentConversation?.uuid || !proactive.pending"
+            :imageOnly="!chatStore.currentConversation?.uuid"
             :disabled="isSending"
             @fileUpload="handleFileUpload"
             @emojiSelect="handleEmojiSelect"
@@ -122,8 +123,7 @@ const { startTyping, stopTyping } = useTypingIndicator((isTyping) => {
   }
 })
 
-const initChatConversation = async (messageText) => {
-  const resp = await api.initChatConversation({ message: messageText, ...proactive.replyPayload() })
+const applyInitialConversation = (resp) => {
   const {
     conversation,
     session_token,
@@ -169,8 +169,7 @@ const sendMessageToConversation = async (messageText, tempMessageID) => {
 }
 
 const sendMessage = async () => {
-  // Empty or already sending?
-  if (!newMessage.value.trim() || isSending.value) return
+  if (!newMessage.value.trim() || isSending.value || isUploading.value) return
 
   // Stop typing when sending message
   stopTyping()
@@ -194,7 +193,8 @@ const sendMessage = async () => {
   try {
     isSending.value = true
     if (!chatStore.currentConversation.uuid) {
-      await initChatConversation(messageText)
+      const resp = await api.initChatConversation({ message: messageText, ...proactive.replyPayload() })
+      applyInitialConversation(resp)
     } else {
       await sendMessageToConversation(messageText, tempMessageID)
     }
@@ -235,43 +235,47 @@ const handleKeydown = (event) => {
 
 // File upload handler
 const handleFileUpload = async (files) => {
-  if (!chatStore.currentConversation.uuid || files.length === 0) return
+  if (
+    files.length === 0 || isSending.value || isUploading.value || !config.value.features?.file_upload
+  ) return
+
+  const conversationUUID = chatStore.currentConversation?.uuid
+  if (!conversationUUID && proactive.pending) return
 
   isUploading.value = true
   emit('error', '')
 
-  // Create pending file message immediately
-  const fileNames = Array.from(files)
-    .map((f) => f.name)
-    .join(', ')
-
-  const trimmedFileNames =
-    fileNames.length > 40 ? fileNames.slice(0, 40).trimEnd() + '...' : fileNames
-  const pendingMessage = `${trimmedFileNames}`
-  const tempMessageID = chatStore.addPendingMessage(
-    chatStore.currentConversation.uuid,
-    pendingMessage,
-    userStore.isVisitor ? 'visitor' : 'contact',
-    userStore.userID,
-    Array.from(files)
-  )
-
+  let tempMessageID = null
   try {
-    const resp = await api.uploadMedia(chatStore.currentConversation.uuid, files)
-
-    if (tempMessageID && resp.data.data) {
-      chatStore.replaceMessage(chatStore.currentConversation.uuid, tempMessageID, resp.data.data)
+    if (!conversationUUID) {
+      const initialDraftKey = draftKey.value
+      const resp = await api.initChatConversationWithImage(files[0])
+      const unsentText = chatStore.drafts[initialDraftKey] || ''
+      applyInitialConversation(resp)
+      delete chatStore.drafts[initialDraftKey]
+      newMessage.value = unsentText
+      return
     }
+
+    const fileNames = Array.from(files).map((file) => file.name).join(', ')
+    const pendingMessage = fileNames.length > 40 ? fileNames.slice(0, 40).trimEnd() + '...' : fileNames
+    tempMessageID = chatStore.addPendingMessage(
+      conversationUUID,
+      pendingMessage,
+      userStore.isVisitor ? 'visitor' : 'contact',
+      userStore.userID,
+      Array.from(files)
+    )
+    const resp = await api.uploadMedia(conversationUUID, files)
+
     if (resp.data.data) {
-      chatStore.updateConversationListLastMessage(
-        chatStore.currentConversation.uuid,
-        resp.data.data
-      )
+      if (tempMessageID) chatStore.replaceMessage(conversationUUID, tempMessageID, resp.data.data)
+      chatStore.updateConversationListLastMessage(conversationUUID, resp.data.data)
     }
   } catch (error) {
     // Remove failed upload message
     if (tempMessageID) {
-      chatStore.removeMessage(chatStore.currentConversation.uuid, tempMessageID)
+      chatStore.removeMessage(conversationUUID, tempMessageID)
     }
     emit('error', handleHTTPError(error).message)
   } finally {

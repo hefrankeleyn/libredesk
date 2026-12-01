@@ -11,6 +11,8 @@ import (
 	"io"
 	"maps"
 	"math"
+	"mime/multipart"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -196,19 +198,8 @@ func handleChatInit(r *fastglue.Request) error {
 		newSessionToken   string
 		conversationAttrs map[string]any
 		visitor           umodels.User
+		attachments       attachment.Attachments
 	)
-
-	if err := r.Decode(&req, "json"); err != nil {
-		app.lo.Debug("error unmarshalling chat init request", "error", err)
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
-	}
-
-	if req.Message == "" {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.required", "name", "{globals.terms.message}"), nil, envelope.InputError)
-	}
-	if len(req.Message) > maxChatMessageLength {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.maxLength", "max", strconv.Itoa(maxChatMessageLength)), nil, envelope.InputError)
-	}
 
 	inbox, err := getWidgetInbox(r)
 	if err != nil {
@@ -220,6 +211,29 @@ func handleChatInit(r *fastglue.Request) error {
 	if err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
 	}
+
+	if strings.HasPrefix(string(r.RequestCtx.Request.Header.ContentType()), "multipart/form-data") {
+		form, err := r.RequestCtx.MultipartForm()
+		if err != nil {
+			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
+		}
+		attachments, err = readWidgetUpload(app, config, form.File["files"], true)
+		if err != nil {
+			return sendErrorEnvelope(r, err)
+		}
+	} else {
+		if err := r.Decode(&req, "json"); err != nil {
+			app.lo.Debug("error unmarshalling chat init request", "error", err)
+			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
+		}
+		if req.Message == "" {
+			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.required", "name", "{globals.terms.message}"), nil, envelope.InputError)
+		}
+		if len(req.Message) > maxChatMessageLength {
+			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.maxLength", "max", strconv.Itoa(maxChatMessageLength)), nil, envelope.InputError)
+		}
+	}
+
 	initialConfig := resolveInitialChatConfig(config, getWidgetIsVisitor(r))
 
 	if req.DeliveryID != "" {
@@ -256,7 +270,7 @@ func handleChatInit(r *fastglue.Request) error {
 		"ip":         clientIP,
 		"user_agent": userAgent,
 	}
-	_, conversationUUID, err := app.conversation.CreateConversation(
+	conversationID, conversationUUID, err := app.conversation.CreateConversation(
 		contactID,
 		inbox.ID,
 		"",
@@ -278,6 +292,7 @@ func handleChatInit(r *fastglue.Request) error {
 
 	message := cmodels.Message{
 		ConversationUUID: conversationUUID,
+		ConversationID:   conversationID,
 		SenderID:         contactID,
 		Type:             cmodels.MessageIncoming,
 		SenderType:       cmodels.SenderTypeContact,
@@ -285,8 +300,9 @@ func handleChatInit(r *fastglue.Request) error {
 		Content:          req.Message,
 		ContentType:      cmodels.ContentTypeText,
 		Private:          false,
+		Attachments:      attachments,
 	}
-	if err := app.conversation.InsertMessage(&message); err != nil {
+	if _, err := app.conversation.ProcessIncomingLiveChatMessage(message, true); err != nil {
 		// Clean up conversation if message insert fails.
 		if err := app.conversation.DeleteConversation(conversationUUID); err != nil {
 			app.lo.Error("error deleting conversation after message insert failure", "conversation_uuid", conversationUUID, "error", err)
@@ -294,11 +310,6 @@ func handleChatInit(r *fastglue.Request) error {
 		}
 		app.lo.Error("error inserting initial message", "conversation_uuid", conversationUUID, "error", err)
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.errorSendingMessage"), nil, envelope.GeneralError)
-	}
-
-	// Process post-message hooks for the new conversation and initial message.
-	if err := app.conversation.ProcessIncomingMessageHooks(message, true); err != nil {
-		app.lo.Error("error processing incoming message hooks for initial message", "conversation_uuid", conversationUUID, "error", err)
 	}
 
 	conversation, err := app.conversation.GetConversation(0, conversationUUID, "")
@@ -625,7 +636,7 @@ func handleChatSendMessage(r *fastglue.Request) error {
 		ContentType:      cmodels.ContentTypeText,
 		Private:          false,
 	}
-	if message, err = app.conversation.ProcessIncomingLiveChatMessage(message); err != nil {
+	if message, err = app.conversation.ProcessIncomingLiveChatMessage(message, false); err != nil {
 		app.lo.Error("error processing incoming message", "conversation_uuid", conversationUUID, "error", err)
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.errorSendingMessage"), nil, envelope.GeneralError)
 	}
@@ -729,20 +740,43 @@ func handleWidgetMediaUpload(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
 	}
 
-	if !config.Features.FileUpload {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("status.disabledFileUpload"), nil, envelope.InputError)
+	attachments, err := readWidgetUpload(app, config, form.File["files"], false)
+	if err != nil {
+		return sendErrorEnvelope(r, err)
 	}
 
-	files, ok := form.File["files"]
-	if !ok || len(files) == 0 {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("validation.notFoundFile"), nil, envelope.InputError)
+	message := cmodels.Message{
+		ConversationUUID: conversationUUID,
+		ConversationID:   conversation.ID,
+		SenderID:         senderID,
+		Type:             cmodels.MessageIncoming,
+		SenderType:       cmodels.SenderTypeContact,
+		Status:           cmodels.MessageStatusReceived,
+		ContentType:      cmodels.ContentTypeText,
+		Attachments:      attachments,
+	}
+
+	if message, err = app.conversation.ProcessIncomingLiveChatMessage(message, false); err != nil {
+		app.lo.Error("error processing incoming message with attachment", "error", err)
+		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.errorSendingMessage"), nil, envelope.GeneralError)
+	}
+
+	return sendChatMessageResponse(app, r, message.UUID)
+}
+
+func readWidgetUpload(app *App, config livechat.Config, files []*multipart.FileHeader, imageOnly bool) (attachment.Attachments, error) {
+	if !config.Features.FileUpload {
+		return nil, envelope.NewError(envelope.InputError, app.i18n.T("status.disabledFileUpload"), nil)
+	}
+	if len(files) == 0 {
+		return nil, envelope.NewError(envelope.InputError, app.i18n.T("validation.notFoundFile"), nil)
 	}
 
 	fileHeader := files[0]
 	file, err := fileHeader.Open()
 	if err != nil {
 		app.lo.Error("error reading uploaded file", "error", err)
-		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
+		return nil, envelope.NewError(envelope.GeneralError, app.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	defer file.Close()
 
@@ -753,60 +787,46 @@ func handleWidgetMediaUpload(r *fastglue.Request) error {
 	srcExt := strings.TrimPrefix(strings.ToLower(filepath.Ext(srcFileName)), ".")
 
 	if srcFileSize <= 0 {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("media.fileEmpty"), nil, envelope.InputError)
+		return nil, envelope.NewError(envelope.InputError, app.i18n.T("media.fileEmpty"), nil)
 	}
 
 	// Check file size
 	consts := app.consts.Load().(*constants)
 	if bytesToMegabytes(srcFileSize) > float64(consts.MaxFileUploadSizeMB) {
 		app.lo.Debug("widget upload rejected: file exceeds size limit", "size_mb", bytesToMegabytes(srcFileSize), "max_allowed_mb", consts.MaxFileUploadSizeMB)
-		return r.SendErrorEnvelope(
+		return nil, envelope.NewErrorWithCode(
+			envelope.GeneralError,
 			fasthttp.StatusRequestEntityTooLarge,
 			app.i18n.Ts("media.fileSizeTooLarge", "size", fmt.Sprintf("%dMB", consts.MaxFileUploadSizeMB)),
 			nil,
-			envelope.GeneralError,
 		)
 	}
 
 	// Make sure the file extension is allowed.
 	if !slices.Contains(consts.AllowedUploadFileExtensions, "*") && !slices.Contains(consts.AllowedUploadFileExtensions, srcExt) {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("media.fileTypeNotAllowed"), nil, envelope.InputError)
+		return nil, envelope.NewError(envelope.InputError, app.i18n.T("media.fileTypeNotAllowed"), nil)
 	}
 
 	fileContent, err := io.ReadAll(file)
 	if err != nil {
 		app.lo.Error("error reading file content", "error", err)
-		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
+		return nil, envelope.NewError(envelope.GeneralError, app.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
-	message := cmodels.Message{
-		ConversationUUID: conversationUUID,
-		ConversationID:   conversation.ID,
-		SenderID:         senderID,
-		Type:             cmodels.MessageIncoming,
-		SenderType:       cmodels.SenderTypeContact,
-		Status:           cmodels.MessageStatusReceived,
-		Content:          "",
-		ContentType:      cmodels.ContentTypeText,
-		Private:          false,
-		Attachments: attachment.Attachments{
-			{
-				Name:        srcFileName,
-				ContentType: srcContentType,
-				Size:        int(srcFileSize),
-				Content:     fileContent,
-				Disposition: attachment.DispositionAttachment,
-			},
-		},
+	if imageOnly {
+		srcContentType = http.DetectContentType(fileContent)
+		if !strings.HasPrefix(srcContentType, "image/") {
+			return nil, envelope.NewError(envelope.InputError, app.i18n.T("media.fileTypeNotAllowed"), nil)
+		}
 	}
 
-	// Process the incoming message with attachment.
-	if message, err = app.conversation.ProcessIncomingLiveChatMessage(message); err != nil {
-		app.lo.Error("error processing incoming message with attachment", "error", err)
-		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.errorSendingMessage"), nil, envelope.GeneralError)
-	}
-
-	return sendChatMessageResponse(app, r, message.UUID)
+	return attachment.Attachments{{
+		Name:        srcFileName,
+		ContentType: srcContentType,
+		Size:        int(srcFileSize),
+		Content:     fileContent,
+		Disposition: attachment.DispositionAttachment,
+	}}, nil
 }
 
 // sendChatMessageResponse fetches an inserted message by UUID, signs attachment and
