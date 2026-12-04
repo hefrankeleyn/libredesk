@@ -1124,7 +1124,7 @@ VALUES
     ('app.favicon_url', '"http://localhost:9000/favicon.ico"'::jsonb),
     ('app.max_file_upload_size', '20'::jsonb),
     ('app.allowed_file_upload_extensions', '["*"]'::jsonb),
-	('app.timezone', '"Asia/Kolkata"'::jsonb),
+	('app.timezone', '"Asia/Shanghai"'::jsonb),
 	('app.business_hours_id', '""'::jsonb),
 	('app.show_conversation_subject', 'true'::jsonb),
 	('app.block_assign_away_reassigning', 'false'::jsonb),
