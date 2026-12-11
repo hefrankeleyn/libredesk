@@ -165,7 +165,7 @@ func (e *Engine) evaluateRule(rule models.RuleDetail, conversation cmodels.Conve
 				return false
 			}
 			var unavailable bool
-			if err := e.q.AllAgentsUnavailable.Get(&unavailable); err != nil {
+			if err := e.q.AllAgentsManuallyAway.Get(&unavailable); err != nil {
 				e.lo.Error("checking agent availability for automation", "error", err, "conversation_uuid", conversation.UUID)
 				return false
 			}

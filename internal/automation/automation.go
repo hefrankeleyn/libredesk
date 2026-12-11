@@ -79,7 +79,7 @@ type conversationStore interface {
 }
 
 type queries struct {
-	AllAgentsUnavailable    *sqlx.Stmt `query:"all-agents-unavailable"`
+	AllAgentsManuallyAway   *sqlx.Stmt `query:"all-agents-manually-away"`
 	GetAll                  *sqlx.Stmt `query:"get-all"`
 	GetRule                 *sqlx.Stmt `query:"get-rule"`
 	InsertRule              *sqlx.Stmt `query:"insert-rule"`
