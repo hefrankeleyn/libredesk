@@ -54,4 +54,4 @@ WHERE type = $1;
 -- name: all-agents-unavailable
 SELECT COALESCE(bool_and(availability_status IN ('offline', 'away', 'away_manual', 'away_and_reassigning')), false)
 FROM users
-WHERE type = 'agent' AND enabled;
+WHERE type = 'agent' AND enabled AND deleted_at IS NULL;
