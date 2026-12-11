@@ -216,6 +216,8 @@
   "admin.automation.invalid": "Make sure you have atleast one action and one rule and their values are not empty.",
   "admin.automation.matchBelow": "Match {any_or_all} below.",
   "admin.automation.matchTheseRules": "Match these rules",
+  "admin.automation.agentAvailability": "Agent availability",
+  "admin.automation.allAgentsUnavailable": "All agents offline or away",
   "admin.automation.newConversation.description": "Rules that run when a new conversation is created by a contact. Conversations initiated by agents do not trigger these rules. Drag and drop to reorder.",
   "admin.automation.noRulesFound": "No rules found",
   "admin.automation.or": "OR",

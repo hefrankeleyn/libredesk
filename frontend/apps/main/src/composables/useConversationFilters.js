@@ -3,7 +3,7 @@ import { useConversationStore } from '@/stores/conversation'
 import { useInboxStore } from '@/stores/inbox'
 import { useSlaStore } from '@/stores/sla'
 import { useCustomAttributeStore } from '@/stores/customAttributes'
-import { FIELD_TYPE, FIELD_OPERATORS } from '@/constants/filterConfig'
+import { FIELD_TYPE, FIELD_OPERATORS, OPERATOR } from '@/constants/filterConfig'
 import { useI18n } from 'vue-i18n'
 
 export function useConversationFilters () {
@@ -156,6 +156,12 @@ export function useConversationFilters () {
     })
 
     const newConversationFilters = computed(() => ({
+        agent_availability: {
+            label: t('admin.automation.agentAvailability'),
+            type: FIELD_TYPE.SELECT,
+            operators: [OPERATOR.EQUALS],
+            options: [{ label: t('admin.automation.allAgentsUnavailable'), value: 'all_unavailable' }]
+        },
         contact_email: {
             label: t('globals.terms.email'),
             type: FIELD_TYPE.TEXT,

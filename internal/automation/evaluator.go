@@ -9,6 +9,7 @@ import (
 
 	"github.com/abhinavxd/libredesk/internal/automation/models"
 	cmodels "github.com/abhinavxd/libredesk/internal/conversation/models"
+	"github.com/abhinavxd/libredesk/internal/inbox"
 	umodels "github.com/abhinavxd/libredesk/internal/user/models"
 )
 
@@ -159,6 +160,16 @@ func (e *Engine) evaluateRule(rule models.RuleDetail, conversation cmodels.Conve
 			} else if rule.Operator != models.RuleOperatorSet && rule.Operator != models.RuleOperatorNotSet {
 				return false
 			}
+		case models.ConversationAgentAvailability:
+			if conversation.InboxChannel != inbox.ChannelLiveChat || rule.Operator != models.RuleOperatorEquals || rule.Value != "all_unavailable" {
+				return false
+			}
+			var unavailable bool
+			if err := e.q.AllAgentsUnavailable.Get(&unavailable); err != nil {
+				e.lo.Error("checking agent availability for automation", "error", err, "conversation_uuid", conversation.UUID)
+				return false
+			}
+			return unavailable
 		case models.ConversationInbox:
 			valueToCompare = strconv.Itoa(conversation.InboxID)
 		case models.ConversationPreviousStatus, models.ConversationPreviousPriority,

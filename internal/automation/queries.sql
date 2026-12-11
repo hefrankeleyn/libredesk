@@ -50,3 +50,8 @@ WHERE id = $1;
 UPDATE automation_rules
 SET execution_mode = $2, updated_at = NOW()
 WHERE type = $1;
+
+-- name: all-agents-unavailable
+SELECT COALESCE(bool_and(availability_status IN ('offline', 'away', 'away_manual', 'away_and_reassigning')), false)
+FROM users
+WHERE type = 'agent' AND enabled;

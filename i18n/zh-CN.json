@@ -66,6 +66,8 @@
   "admin.automation.invalid": "请确保至少有一个操作和一个规则，并且它们的值不为空。",
   "admin.automation.matchBelow": "匹配以下 {any_or_all}。",
   "admin.automation.matchTheseRules": "匹配这些规则",
+  "admin.automation.agentAvailability": "客服接待状态",
+  "admin.automation.allAgentsUnavailable": "所有客服离线或离开",
   "admin.automation.newConversation.description": "当联系人创建新会话时运行的规则。客服发起的会话不会触发这些规则。拖放以重新排序。",
   "admin.automation.noRulesFound": "未找到规则",
   "admin.automation.or": "OR",
