@@ -255,8 +255,18 @@ CREATE TABLE conversation_priorities (
 	"name" TEXT NOT NULL UNIQUE
 );
 
+DROP FUNCTION IF EXISTS track_agent_away_round() CASCADE;
+DROP TABLE IF EXISTS agent_away_round;
+CREATE TABLE agent_away_round (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    agents_away bigint NOT NULL CHECK (agents_away >= 0),
+    agents_available bigint NOT NULL CHECK (agents_available >= 0),
+    started_at timestamptz
+);
+
 DROP TABLE IF EXISTS conversations CASCADE;
 CREATE TABLE conversations (
+    last_away_reply_round TIMESTAMPTZ,
     id BIGSERIAL PRIMARY KEY,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),

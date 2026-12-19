@@ -353,7 +353,7 @@ func (e *Engine) handleNewConversation(conversation cmodels.Conversation) {
 		e.lo.Debug("no rules to evaluate for new conversation rule evaluation", "uuid", conversation.UUID)
 		return
 	}
-	e.evalConversationRules(rules, conversation, nil)
+	e.evalConversationRules(slices.DeleteFunc(rules, isAgentAwayReply), conversation, nil)
 }
 
 // handleUpdateConversation handles update conversation events with specific eventType.

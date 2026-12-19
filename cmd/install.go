@@ -11,6 +11,7 @@ import (
 	auth_ "github.com/abhinavxd/libredesk/internal/auth"
 	"github.com/abhinavxd/libredesk/internal/colorlog"
 	"github.com/abhinavxd/libredesk/internal/dbutil"
+	"github.com/abhinavxd/libredesk/internal/migrations"
 	"github.com/abhinavxd/libredesk/internal/user"
 	"github.com/jmoiron/sqlx"
 	"github.com/knadh/stuffbin"
@@ -99,6 +100,8 @@ func installSchema(db *sqlx.DB, fs stuffbin.FileSystem) error {
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(string(q))
-	return err
+	if _, err = db.Exec(string(q)); err != nil {
+		return err
+	}
+	return migrations.V2_9_2(db, fs, ko)
 }

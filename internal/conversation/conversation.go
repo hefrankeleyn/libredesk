@@ -336,6 +336,8 @@ func (m *Manager) SetWhatsAppTemplateStore(s WhatsAppTemplateStore) {
 }
 
 type queries struct {
+	ActiveAgentAwayRound     *sqlx.Stmt `query:"active-agent-away-round"`
+	ClaimAgentAwayReply      *sqlx.Stmt `query:"claim-agent-away-reply"`
 	LockCampaignDelivery     *sqlx.Stmt `query:"lock-campaign-delivery"`
 	CompleteCampaignDelivery *sqlx.Stmt `query:"complete-campaign-delivery"`
 	AssignProactiveTeam      *sqlx.Stmt `query:"assign-proactive-team"`

@@ -1394,3 +1394,22 @@ WHERE id = $1;
 
 -- name: assign-proactive-team
 UPDATE conversations SET assigned_team_id = NULLIF($2, 0) WHERE id = $1;
+
+-- name: active-agent-away-round
+SELECT started_at
+FROM agent_away_round
+WHERE singleton AND started_at <= $1
+FOR SHARE;
+
+-- name: claim-agent-away-reply
+UPDATE conversations c SET last_away_reply_round = $2
+WHERE c.id = $1
+  AND (c.last_away_reply_round IS NULL OR c.last_away_reply_round < $2)
+  AND NOT EXISTS (
+    SELECT 1 FROM conversation_messages m
+    WHERE m.conversation_id = c.id
+      AND m.created_at >= $2
+      AND m.meta->>'is_automated' = 'true'
+      AND m.type = 'outgoing'
+      AND m.text_content = $3
+  );

@@ -1659,6 +1659,7 @@ func (m *Manager) ProcessIncomingMessageHooks(message models.Message, isNewConve
 		if err == nil {
 			conversation.IncomingTo = recipients.To
 			m.webhookStore.TriggerEvent(wmodels.EventConversationCreated, conversation)
+			m.queueAgentAwayReply(conversation, message.CreatedAt)
 			m.automation.EvaluateNewConversationRules(conversation)
 		}
 		return nil
@@ -1688,6 +1689,8 @@ func (m *Manager) ProcessIncomingMessageHooks(message models.Message, isNewConve
 	if err != nil {
 		m.lo.Error("error fetching conversation for incoming message hooks", "conversation_uuid", conversationUUID, "error", err)
 	} else {
+		m.queueAgentAwayReply(conversation, message.CreatedAt)
+
 		// Trigger automations on incoming message event.
 		m.automation.EvaluateConversationUpdateRules(conversation, amodels.EventConversationMessageIncoming, previousValues, umodels.User{ID: conversation.ContactID})
 
